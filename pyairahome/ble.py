@@ -1,32 +1,37 @@
 """BLE interaction class for Aira Home."""
+
 # ble.py
-from .device.heat_pump.command.v1.command_progress_pb2 import CommandProgress
-from .device.heat_pump.command.v1.command_source_pb2 import CommandSource
-from .device.heat_pump.ble.v1.chunked_message_pb2 import ChunkedMessage
-from .device.heat_pump.ble.v1.get_data_pb2 import GetData, DataResponse
-from bleak.backends.characteristic import BleakGATTCharacteristic
-from .utils import Utils, BLEDiscoveryError, BLEConnectionError
-from cryptography.hazmat.primitives.asymmetric import padding
-from cryptography.x509 import load_pem_x509_certificate
-from bleak_retry_connector import establish_connection
-from .device.heat_pump.command.v1 import command_pb2
-from typing import AsyncGenerator, Generator, cast
-from .util.v1.uuid_pb2 import Uuid as Uuid1
-from bleak import BleakScanner, BleakClient
-from bleak.backends.device import BLEDevice
-from google.protobuf.message import Message
-from .commands import CommandBase
-from .enums import GetDataType
-from uuid import UUID
-from enum import Enum
 import asyncio
 import os
+from enum import Enum
+from typing import AsyncGenerator, Generator, cast
+from uuid import UUID
+
+from bleak import BleakClient, BleakScanner
+from bleak.backends.characteristic import BleakGATTCharacteristic
+from bleak.backends.device import BLEDevice
+from bleak_retry_connector import establish_connection
+from cryptography.hazmat.primitives.asymmetric import padding
+from cryptography.x509 import load_pem_x509_certificate
+from google.protobuf.message import Message
+
+from .commands import CommandBase
+from .device.heat_pump.ble.v1.chunked_message_pb2 import ChunkedMessage
+from .device.heat_pump.ble.v1.get_data_pb2 import DataResponse, GetData
+from .device.heat_pump.command.v1 import command_pb2
+from .device.heat_pump.command.v1.command_progress_pb2 import CommandProgress
+from .device.heat_pump.command.v1.command_source_pb2 import CommandSource
+from .enums import GetDataType
+from .util.v1.uuid_pb2 import Uuid as Uuid1
+from .utils import BLEConnectionError, BLEDiscoveryError, Utils
 
 
 class Ble:
     """A client to interact with Aira devices over Bluetooth Low Energy (BLE)."""
 
-    def __init__(self, airahome_instance, ext_loop: asyncio.AbstractEventLoop | None = None):
+    def __init__(
+        self, airahome_instance, ext_loop: asyncio.AbstractEventLoop | None = None
+    ):
         """Initialize Cloud with reference to parent AiraHome instance."""
         self._ah_i = airahome_instance
         self.logger = self._ah_i.logger
@@ -49,7 +54,7 @@ class Ble:
         self.lock = asyncio.Lock()
 
         # store discovered devices to avoid rescanning
-        self._discovery_cache = {} # uuid -> BleDevice
+        self._discovery_cache = {}  # uuid -> BleDevice
         # create a BleakScanner instance to always use for discovery
         self._scanner = None
 
@@ -74,23 +79,33 @@ class Ble:
 
         if running_loop is not None:
             if running_loop == self.loop:
-                self.logger.debug("Attempted to run BLE operation in existing event loop directly, but blocking not allowed")
-                raise RuntimeError("Cannot perform blocking BLE operation from within the same event loop. Use async methods directly, naming convention: `_methodname` for async methods.")
+                self.logger.debug(
+                    "Attempted to run BLE operation in existing event loop directly, but blocking not allowed"
+                )
+                raise RuntimeError(
+                    "Cannot perform blocking BLE operation from within the same event loop. Use async methods directly, naming convention: `_methodname` for async methods."
+                )
             else:
                 if self.loop.is_running():
-                    #self.logger.debug("Running BLE operation in existing event loop via thread-safe call")
-                    future = asyncio.run_coroutine_threadsafe(coro(*args, **kwargs), self.loop)
+                    # self.logger.debug("Running BLE operation in existing event loop via thread-safe call")
+                    future = asyncio.run_coroutine_threadsafe(
+                        coro(*args, **kwargs), self.loop
+                    )
                     return future.result()
                 else:
-                    #self.logger.debug("Cannot start idle loop while another loop is running")
-                    raise RuntimeError("Cannot start a new event loop while another is already running in this thread. Provide a running external loop or call from a synchronous context.")
+                    # self.logger.debug("Cannot start idle loop while another loop is running")
+                    raise RuntimeError(
+                        "Cannot start a new event loop while another is already running in this thread. Provide a running external loop or call from a synchronous context."
+                    )
         else:
             if self.loop.is_running():
-                #self.logger.debug("Running BLE operation in existing event loop via thread-safe call (from sync context)")
-                future = asyncio.run_coroutine_threadsafe(coro(*args, **kwargs), self.loop)
+                # self.logger.debug("Running BLE operation in existing event loop via thread-safe call (from sync context)")
+                future = asyncio.run_coroutine_threadsafe(
+                    coro(*args, **kwargs), self.loop
+                )
                 return future.result()
             else:
-                #self.logger.debug("Running BLE operation in internal event loop")
+                # self.logger.debug("Running BLE operation in internal event loop")
                 return self.loop.run_until_complete(coro(*args, **kwargs))
 
     def _on_device_adv(self, device, adv_data):
@@ -102,9 +117,13 @@ class Ble:
                     try:
                         uuid = str(UUID(data_bytes.hex()))
                         if not uuid in self._discovery_cache:
-                            self.logger.debug(f"Discovered potential Aira device: {uuid} - {device.name} ({device.address})")
+                            self.logger.debug(
+                                f"Discovered potential Aira device: {uuid} - {device.name} ({device.address})"
+                            )
                     except Exception as e:
-                        self.logger.debug(f"Failed to parse UUID from manufacturer data: {e}")
+                        self.logger.debug(
+                            f"Failed to parse UUID from manufacturer data: {e}"
+                        )
                         uuid = None
                     if uuid:
                         self._discovery_cache[uuid] = device
@@ -113,7 +132,7 @@ class Ble:
     def _on_disconnect(self, client: BleakClient):
         """Callback for handling disconnection events."""
         self.logger.info("BLE device disconnected")
-        #self._client = None # TODO UNDERSTAND IF THIS SHOULD BE LEFT HERE OR NOT. BASED ON THE MAX RETRIES AND HOW IT WORKS
+        # self._client = None # TODO UNDERSTAND IF THIS SHOULD BE LEFT HERE OR NOT. BASED ON THE MAX RETRIES AND HOW IT WORKS
 
     def _on_notify(self, _sender: BleakGATTCharacteristic, data: bytearray):
         """Callback for handling notifications from the BLE device."""
@@ -126,14 +145,20 @@ class Ble:
                 chunk = ChunkedMessage()
                 chunk.ParseFromString(data)
 
-                message_id = chunk.message_id.value.hex() # messages ids are stored as normal hex data
+                message_id = (
+                    chunk.message_id.value.hex()
+                )  # messages ids are stored as normal hex data
                 if message_id not in self._parts:
                     self._parts[message_id] = {}
                     self._lengths[message_id] = chunk.total_bytes
                 self._parts[message_id][chunk.byte_offset] = chunk.content
-                self.logger.debug(f"Received BLE chunk: message_id={message_id}, byte_offset={chunk.byte_offset}, total_bytes={chunk.total_bytes}, content_length={len(chunk.content)}")
+                self.logger.debug(
+                    f"Received BLE chunk: message_id={message_id}, byte_offset={chunk.byte_offset}, total_bytes={chunk.total_bytes}, content_length={len(chunk.content)}"
+                )
             except:
-                self.logger.debug("Failed to parse BLE chunk. Possibly not a chunked message.")
+                self.logger.debug(
+                    "Failed to parse BLE chunk. Possibly not a chunked message."
+                )
                 self.logger.debug(f"Raw data: {data.hex()}")
 
         elif sender == self._ah_i.secure_characteristic:
@@ -157,10 +182,7 @@ class Ble:
         public_key = self._ah_i.certificate.public_key()
 
         # Encrypt the input bytes using RSA with PKCS1 v1.5 padding
-        ciphertext = public_key.encrypt(
-            input_bytes,
-            padding.PKCS1v15()
-        )
+        ciphertext = public_key.encrypt(input_bytes, padding.PKCS1v15())
 
         return ciphertext
 
@@ -170,15 +192,31 @@ class Ble:
             raise BLEConnectionError("Not connected to any BLE device.")
         self.logger.debug("Setting up BLE notifications for needed characteristics")
 
-        await self._client.start_notify(self._ah_i.insecure_characteristic, self._on_notify)
-        await self._client.start_notify(self._ah_i.secure_characteristic, self._on_notify)
+        try:
+            await self._client.start_notify(
+                self._ah_i.insecure_characteristic, self._on_notify
+            )
+        except Exception as e:
+            self.logger.error(f"Notify on insecure characteristic failed: {e}")
+        try:
+            await self._client.start_notify(
+                self._ah_i.secure_characteristic, self._on_notify
+            )
+        except Exception as e:
+            self.logger.error(f"Notify on secure characteristic failed: {e}")
 
-    async def _send_ble(self, characteristic: str, message: Message, encrypt: bool = False, timeout: int = 10):
+    async def _send_ble(
+        self,
+        characteristic: str,
+        message: Message,
+        encrypt: bool = False,
+        timeout: int = 10,
+    ):
         """Send a protobuf message to the connected BLE device. Splits the message into chunks if it exceeds the MTU size. If `encrypt` is True, the message will be encrypted with the certificate key."""
         if not self.is_connected():
             raise BLEConnectionError("Not connected to any BLE device.")
 
-        data = message.SerializeToString() # bytes
+        data = message.SerializeToString()  # bytes
         self.logger.debug(f"Original message: {data.hex()}")
         payload_size = self._ah_i.max_ble_chunk_size
 
@@ -186,42 +224,62 @@ class Ble:
         chunks = [None]
         random_id = os.urandom(16)
         if len(data) > payload_size or encrypt:
-            chunks = [data[i:i + payload_size] for i in range(0, len(data), payload_size)]
+            chunks = [
+                data[i : i + payload_size] for i in range(0, len(data), payload_size)
+            ]
             # if the message has a message_id use it, otherwise generate a random one
-            message_id = getattr(message, 'message_id', getattr(message, 'command_id', Uuid1(value=random_id)))
+            message_id = getattr(
+                message,
+                "message_id",
+                getattr(message, "command_id", Uuid1(value=random_id)),
+            )
             for i, chunk in enumerate(chunks):
                 content = chunk if not encrypt else self._rsa_encrypt(chunk)
                 chunked_message = ChunkedMessage(
                     message_id=message_id,
                     byte_offset=i * payload_size,
                     total_bytes=len(content),
-                    content=content
+                    content=content,
                 )
                 chunk_data = chunked_message.SerializeToString()
                 try:
                     await asyncio.wait_for(
-                        self._client.write_gatt_char(char_specifier=characteristic, data=chunk_data),
-                        timeout=timeout
+                        self._client.write_gatt_char(
+                            char_specifier=characteristic, data=chunk_data
+                        ),
+                        timeout=timeout,
                     )
                 except asyncio.TimeoutError:
-                    raise BLEConnectionError(f"Timeout writing BLE chunk to characteristic {characteristic} after {timeout}s.")
+                    raise BLEConnectionError(
+                        f"Timeout writing BLE chunk to characteristic {characteristic} after {timeout}s."
+                    )
         else:
             # send as single message
             try:
                 await asyncio.wait_for(
-                    self._client.write_gatt_char(char_specifier=characteristic, data=data),
-                    timeout=timeout
+                    self._client.write_gatt_char(
+                        char_specifier=characteristic, data=data
+                    ),
+                    timeout=timeout,
                 )
             except asyncio.TimeoutError:
-                raise BLEConnectionError(f"Timeout writing BLE message to characteristic {characteristic} after {timeout}s.")
+                raise BLEConnectionError(
+                    f"Timeout writing BLE message to characteristic {characteristic} after {timeout}s."
+                )
 
-        self.logger.debug(f"Sent BLE message on characteristic {characteristic} (length: {len(data)} bytes, chunks: {len(chunks)})")
+        self.logger.debug(
+            f"Sent BLE message on characteristic {characteristic} (length: {len(data)} bytes, chunks: {len(chunks)})"
+        )
 
-    async def _wait_for_response(self, message_id: Uuid1 = None, command_id: Uuid1 = None, timeout: int = -1) -> bytes | AsyncGenerator:
+    async def _wait_for_response(
+        self, message_id: Uuid1 = None, command_id: Uuid1 = None, timeout: int = -1
+    ) -> bytes | AsyncGenerator:
         if timeout < 0:
             timeout = self._ah_i.ble_notify_timeout
         if (not message_id and not command_id) or (message_id and command_id):
-            raise ValueError("Either message_id or command_id must be provided. Not both or none.")
+            raise ValueError(
+                "Either message_id or command_id must be provided. Not both or none."
+            )
 
         if message_id:
             reconstructed = None
@@ -240,7 +298,9 @@ class Ble:
                 if total_received >= expected_total:
                     # all parts received - reassemble in correct order by byte offset
                     sorted_offsets = sorted(parts_dict.keys())
-                    reconstructed = b''.join([parts_dict[offset] for offset in sorted_offsets])
+                    reconstructed = b"".join(
+                        [parts_dict[offset] for offset in sorted_offsets]
+                    )
                     del self._parts[msg_id_hex]
                     del self._lengths[msg_id_hex]
                     break
@@ -251,15 +311,21 @@ class Ble:
                 if parts_dict:
                     total_received = sum([len(part) for part in parts_dict.values()])
                     expected = self._lengths.get(msg_id_hex, 0)
-                    self.logger.warning(f"Timeout waiting for BLE response of message_id={message_id.value.hex()}. Received {total_received} of expected {expected} bytes in {len(parts_dict)} parts.")
+                    self.logger.warning(
+                        f"Timeout waiting for BLE response of message_id={message_id.value.hex()}. Received {total_received} of expected {expected} bytes in {len(parts_dict)} parts."
+                    )
                 else:
-                    self.logger.warning(f"Timeout waiting for BLE response of message_id={message_id.value.hex()}. No parts received.")
+                    self.logger.warning(
+                        f"Timeout waiting for BLE response of message_id={message_id.value.hex()}. No parts received."
+                    )
                 # cleanup leftover parts
                 if msg_id_hex in self._parts:
                     del self._parts[msg_id_hex]
                 if msg_id_hex in self._lengths:
                     del self._lengths[msg_id_hex]
-                raise TimeoutError(f"No response received for message ID {message_id.value.hex()} within {timeout} seconds.")
+                raise TimeoutError(
+                    f"No response received for message ID {message_id.value.hex()} within {timeout} seconds."
+                )
 
             return reconstructed
         elif command_id:
@@ -286,7 +352,9 @@ class Ble:
                         self._progress[cmd_id_hex] = []
                         for progress_msg in batch:
                             yielded_any = True
-                            progress_dict = Utils.convert_to_dict(progress_msg) # convert to dict to spot success/error
+                            progress_dict = Utils.convert_to_dict(
+                                progress_msg
+                            )  # convert to dict to spot success/error
                             yield progress_msg
 
                             if "error" in progress_dict or "succeeded" in progress_dict:
@@ -295,11 +363,13 @@ class Ble:
                 # finished polling
                 if not yielded_any:
                     # no progress arrived within timeout
-                    raise TimeoutError(f"No command progress received for command ID {command_id.value.hex()} within {timeout} seconds.")
+                    raise TimeoutError(
+                        f"No command progress received for command ID {command_id.value.hex()} within {timeout} seconds."
+                    )
 
             return _progress_generator()
 
-    #async def _initialize_class(self, path, _class, *args, **kwargs):
+    # async def _initialize_class(self, path, _class, *args, **kwargs):
     #    """Async initializer for the class."""
     #    setattr(self, path, _class(*args, **kwargs))
 
@@ -352,7 +422,7 @@ class Ble:
         if not self._client:
             return False
         if not self._client.is_connected:
-            #self._client = None
+            # self._client = None
             return False
         return True
 
@@ -360,9 +430,9 @@ class Ble:
         """Async method. Refer to discover() for documentation."""
         self.logger.info(f"Starting BLE device discovery (timeout: {timeout}s)")
 
-        found_devices = {} # uuid -> (name, address)
+        found_devices = {}  # uuid -> (name, address)
         # Discover devices and advertisement data
-        self._discovery_cache = {} # reset cache
+        self._discovery_cache = {}  # reset cache
 
         try:
             if not self._scanner:
@@ -371,19 +441,23 @@ class Ble:
             # Start scanning
             await self._scanner.start()
 
-            await asyncio.sleep(timeout) # sleep to allow devices to be discovered
+            await asyncio.sleep(timeout)  # sleep to allow devices to be discovered
 
             # Stop scanning and process results
             await self._scanner.stop()
 
-            self.logger.info(f"BLE discovery completed. Found {len(self._discovery_cache)} possible candidates.")
+            self.logger.info(
+                f"BLE discovery completed. Found {len(self._discovery_cache)} possible candidates."
+            )
 
             if raw:
                 return self._discovery_cache
 
             for uuid, device in self._discovery_cache.items():
                 found_devices[uuid] = (device.name, device.address)
-                self.logger.debug(f"Discovered device: {uuid} - {device.name} ({device.address})")
+                self.logger.debug(
+                    f"Discovered device: {uuid} - {device.name} ({device.address})"
+                )
 
             return found_devices
         except Exception as e:
@@ -392,29 +466,29 @@ class Ble:
 
     def discover(self, timeout: int = 5, raw: bool = False) -> dict:
         """
-        Returns the list of devices that could be an aira heatpump. NOTICE: Aira is not member of the SIG, therefor it uses company id 0xFFFF which is reserved for development and testing. This means that some discovered devices might not be an actual heatpump.
+                Returns the list of devices that could be an aira heatpump. NOTICE: Aira is not member of the SIG, therefor it uses company id 0xFFFF which is reserved for development and testing. This means that some discovered devices might not be an actual heatpump.
 
-        ### Parameters
+                ### Parameters
 
-        `timeout` : int, optional
-            Timeout for the bluetooth discovery scan in seconds. Defaults to 5 seconds.
+                `timeout` : int, optional
+                    Timeout for the bluetooth discovery scan in seconds. Defaults to 5 seconds.
 
-        `raw` : bool, optional
-            If True, returns the raw discovery cache with BleakDevice objects. Defaults to False.
+                `raw` : bool, optional
+                    If True, returns the raw discovery cache with BleakDevice objects. Defaults to False.
 
-        ### Returns
+                ### Returns
 
-        list 
-            A list contaning discovered devices as dictionaries with their name and address or the raw BleakDevice objects if `raw=True`.
+                list
+                    A list contaning discovered devices as dictionaries with their name and address or the raw BleakDevice objects if `raw=True`.
 
-            Example:
-            ```
-[{'123e4567-e89b-12d3-a456-426614174000': ('AH-123', '12:34:56:78:9A:BC')}]
-            ```
+                    Example:
+                    ```
+        [{'123e4567-e89b-12d3-a456-426614174000': ('AH-123', '12:34:56:78:9A:BC')}]
+                    ```
 
-        ### Examples
+                ### Examples
 
-        >>> AiraHome().ble.discover(timeout=5, raw=False)
+                >>> AiraHome().ble.discover(timeout=5, raw=False)
         """
         return self._run_async(self._discover, timeout=timeout, raw=raw)
 
@@ -466,7 +540,9 @@ class Ble:
 
     async def _connect_device(self, device: BLEDevice, timeout: int = 10) -> bool:
         """Async method. Refer to connect_device() for documentation."""
-        self.logger.debug(f"Creating BLE client for device at address: {device.address}")
+        self.logger.debug(
+            f"Creating BLE client for device at address: {device.address}"
+        )
 
         self._client = await establish_connection(
             BleakClient,
@@ -475,28 +551,34 @@ class Ble:
             self._on_disconnect,
             self._ah_i.max_ble_connection_retries,
             use_services_cache=False,
-            timeout=timeout
+            timeout=timeout,
         )
 
         if not self._client:
-            error_msg = f"Could not create BLE client for device at address {device.address}."
+            error_msg = (
+                f"Could not create BLE client for device at address {device.address}."
+            )
             self.logger.error(error_msg)
             raise BLEConnectionError(error_msg)
 
         try:
             self.logger.debug("Attempting BLE connection...")
-            #TODO CLEAN AND FIX FURTHER. Understand how to detect effective connections and process it
-            #self._run_async(self._client.connect, timeout=timeout)
+            # TODO CLEAN AND FIX FURTHER. Understand how to detect effective connections and process it
+            # self._run_async(self._client.connect, timeout=timeout)
             if self._client.is_connected:
                 # Subscribe to notifications on both characteristics
                 await self._setup_notifys()
                 return True
             else:
-                #self._client = None
-                raise BLEConnectionError(f"Could not connect to device at address {device.address}.")
+                # self._client = None
+                raise BLEConnectionError(
+                    f"Could not connect to device at address {device.address}."
+                )
         except Exception as e:
-            #self._client = None
-            raise BLEConnectionError(f"Could not connect to device at address {device.address}. Exception: {e}")
+            # self._client = None
+            raise BLEConnectionError(
+                f"Could not connect to device at address {device.address}. Exception: {e}"
+            )
 
     def connect_device(self, device: BLEDevice, timeout: int = 10) -> bool:
         """Connect to a device using a BleakDevice object."""
@@ -505,7 +587,9 @@ class Ble:
     async def _connect(self, timeout: int = 10) -> bool:
         """Async method. Refer to connect() for documentation."""
         if not self._ah_i.uuid:
-            raise BLEConnectionError("UUID not set. Please set it before running the automatic connection method.")
+            raise BLEConnectionError(
+                "UUID not set. Please set it before running the automatic connection method."
+            )
         return await self._connect_uuid(self._ah_i.uuid, timeout=timeout)
 
     def connect(self, timeout: int = 10) -> bool:
@@ -522,13 +606,13 @@ class Ble:
             # This is NOT a public API and may break in future versions of Bleak, we use it here just to have a way to get RSSI. Different platforms may have different implementations, a consistent output is not guaranteed.
             # Tested on Linux (Works), HAOS (Works), Windows (Broken), Mac OS (Works).
             # https://github.com/hbldh/bleak/discussions/879#discussioncomment-3130707
-            if hasattr(self._client, '_backend'): 
-                if hasattr(self._client._backend, 'get_rssi'): # macos
+            if hasattr(self._client, "_backend"):
+                if hasattr(self._client._backend, "get_rssi"):  # macos
                     rssi = await self._client._backend.get_rssi()
-                elif hasattr(self._client._backend, '_device_info'): # linux
-                    rssi = self._client._backend._device_info.get('RSSI', None)
-                elif hasattr(self._client._backend, '_device'): # ha os
-                    rssi = getattr(self._client._backend._device, 'rssi', None)
+                elif hasattr(self._client._backend, "_device_info"):  # linux
+                    rssi = self._client._backend._device_info.get("RSSI", None)
+                elif hasattr(self._client._backend, "_device"):  # ha os
+                    rssi = getattr(self._client._backend._device, "rssi", None)
         except Exception:
             pass
 
@@ -562,8 +646,10 @@ class Ble:
         """Attempts to clear the OS-level GATT cache on the connected client."""
         if not self._client or not self._client.is_connected:
             return
-        if not hasattr(self._client, 'clear_cache'):
-            self.logger.warning("GATT cache clearing is not supported on this platform/bleak version.")
+        if not hasattr(self._client, "clear_cache"):
+            self.logger.warning(
+                "GATT cache clearing is not supported on this platform/bleak version."
+            )
             return
         try:
             await self._client.clear_cache()
@@ -583,10 +669,14 @@ class Ble:
                 self.logger.info("Successfully disconnected from BLE device.")
                 return True
             except asyncio.TimeoutError:
-                self.logger.warning("Timeout during BLE disconnection. Forcing client to None.")
+                self.logger.warning(
+                    "Timeout during BLE disconnection. Forcing client to None."
+                )
                 self._client = None
                 return False
-            except Exception as e: # if disconnect fails consider the device disconnected
+            except (
+                Exception
+            ) as e:  # if disconnect fails consider the device disconnected
                 self._client = None
                 self.logger.error(f"Error during disconnection", exc_info=True)
                 return False
@@ -632,19 +722,26 @@ class Ble:
     # Heatpump methods
     ###
 
-    async def _get_data(self, data_type: Enum | int, raw: bool = False) -> dict | Message:
+    async def _get_data(
+        self, data_type: Enum | int, raw: bool = False
+    ) -> dict | Message:
         """Async method. Refer to get_data() for documentation."""
-        self.logger.debug(f"Requesting BLE data of type: {data_type}. Attempting to acquire lock.")
+        self.logger.debug(
+            f"Requesting BLE data of type: {data_type}. Attempting to acquire lock."
+        )
         try:
             await asyncio.wait_for(self.lock.acquire(), timeout=30)
         except asyncio.TimeoutError:
-            raise BLEConnectionError(f"Could not acquire BLE lock for data type {data_type} within 30 seconds. A previous operation may be hanging.")
+            raise BLEConnectionError(
+                f"Could not acquire BLE lock for data type {data_type} within 30 seconds. A previous operation may be hanging."
+            )
         self.logger.debug(f"Lock acquired for BLE data request of type: {data_type}.")
 
         try:
             message_id = Uuid1(value=os.urandom(16))
-            request = GetData(message_id=message_id,
-                              data_type=getattr(data_type, 'value', data_type))
+            request = GetData(
+                message_id=message_id, data_type=getattr(data_type, "value", data_type)
+            )
 
             await self._send_ble(self._ah_i.insecure_characteristic, request, False)
             response_bytes = await self._wait_for_response(message_id=message_id)
@@ -660,11 +757,15 @@ class Ble:
 
             return Utils.convert_to_dict(response)
         except Exception as e:
-            self.logger.error(f"BLE data request failed for type {data_type}: {e}", exc_info=True)
+            self.logger.error(
+                f"BLE data request failed for type {data_type}: {e}", exc_info=True
+            )
             raise
         finally:
             self.lock.release()
-            self.logger.debug(f"Lock released for BLE data request of type: {data_type}.")
+            self.logger.debug(
+                f"Lock released for BLE data request of type: {data_type}."
+            )
 
     def get_data(self, data_type: Enum | int, raw: bool = False) -> dict | Message:
         """
@@ -698,81 +799,83 @@ class Ble:
 
     def get_states(self, raw: bool = False) -> dict | Message:
         """
-        Returns the states of the connected device.
-        Use `raw=True` to get the raw gRPC response.
+                Returns the states of the connected device.
+                Use `raw=True` to get the raw gRPC response.
 
-        ### Parameters
+                ### Parameters
 
-        `raw` : bool, optional
-            If True, returns the raw gRPC response. Defaults to False.
+                `raw` : bool, optional
+                    If True, returns the raw gRPC response. Defaults to False.
 
-        ### Returns
+                ### Returns
 
-        dict | State (Message)
-            When `raw=False`: A dictionary containing most states for the given device.
-            When `raw=True`: The raw gRPC GetDevicesResponse protobuf message.
+                dict | State (Message)
+                    When `raw=False`: A dictionary containing most states for the given device.
+                    When `raw=True`: The raw gRPC GetDevicesResponse protobuf message.
 
-            Example of the expected response content regardless of the `raw` parameter:
-            ```
-{'state': [{'allowed_pump_mode_state': 'PUMP_MODE_STATE_IDLE',
-                       'aws_iot_received_time': datetime.datetime(2025, 9, 23, 7, 17, 57, 122747),
-                       'configured_pump_modes': 'PUMP_MODE_STATE_HEATING_COOLING',
-                       'cool_curve_deltas': {},
-                       'cool_curves': {...},
-                       'current_hot_water_temperature': 23.4,
-                       'current_outdoor_temperature': 22.5,
-                       'current_pump_mode_state': {...}
-                       ...]}
-            ```
+                    Example of the expected response content regardless of the `raw` parameter:
+                    ```
+        {'state': [{'allowed_pump_mode_state': 'PUMP_MODE_STATE_IDLE',
+                               'aws_iot_received_time': datetime.datetime(2025, 9, 23, 7, 17, 57, 122747),
+                               'configured_pump_modes': 'PUMP_MODE_STATE_HEATING_COOLING',
+                               'cool_curve_deltas': {},
+                               'cool_curves': {...},
+                               'current_hot_water_temperature': 23.4,
+                               'current_outdoor_temperature': 22.5,
+                               'current_pump_mode_state': {...}
+                               ...]}
+                    ```
 
-        ### Examples
+                ### Examples
 
-        >>> AiraHome().ble.get_states(raw=False)
+                >>> AiraHome().ble.get_states(raw=False)
         """
         return self._run_async(self._get_states, raw=raw)
 
     async def _get_system_check_state(self, raw: bool = False) -> dict | Message:
         """Async method. Refer to get_system_check_state() for documentation."""
-        return await self._get_data(data_type=GetDataType.DATA_TYPE_SYSTEM_CHECK_STATE, raw=raw)
+        return await self._get_data(
+            data_type=GetDataType.DATA_TYPE_SYSTEM_CHECK_STATE, raw=raw
+        )
 
     def get_system_check_state(self, raw: bool = False) -> dict | Message:
         """
-        Returns the system check state of the connected device.
-        Use `raw=True` to get the raw gRPC response.
+                Returns the system check state of the connected device.
+                Use `raw=True` to get the raw gRPC response.
 
-        ### Parameters
+                ### Parameters
 
-        `raw` : bool, optional
-            If True, returns the raw gRPC response. Defaults to False.
+                `raw` : bool, optional
+                    If True, returns the raw gRPC response. Defaults to False.
 
-        ### Returns
+                ### Returns
 
-        dict | SystemCheckState (Message)
-            When `raw=False`: A dictionary containing the system check state for the given device.
-            When `raw=True`: The raw gRPC SystemCheckState protobuf message.
+                dict | SystemCheckState (Message)
+                    When `raw=False`: A dictionary containing the system check state for the given device.
+                    When `raw=True`: The raw gRPC SystemCheckState protobuf message.
 
-        Example of the expected response content regardless of the `raw` parameter:
-            ```
-{'system_check_state': {'air_purging': {'state': 'AIR_PURGING_STATE_NOT_STARTED'},
-                        'calculated_setpoints': {...},
-                        'circulation_pump_status': {},
-                        'compressor_speed_test': {'progress': 'PROGRESS_STOPPED'},
-                        'energy_balance': {'energy_balance': 2},
-                        'energy_calculation': {'current_electrical_power_w': 19,
-                                               'current_phase0': 0.3,
-                                               ...
-                                               'electrical_energy_cum_kwh': 165,
-                                               'electrical_energy_cum_wh': 165900,
-                                               'voltage_phase0': 242.7,
-                                               ...
-                                               'water_energy_cum_kwh': 521,
-                                               'water_energy_cum_wh': 521830},
-                        ...}}
-            ```
+                Example of the expected response content regardless of the `raw` parameter:
+                    ```
+        {'system_check_state': {'air_purging': {'state': 'AIR_PURGING_STATE_NOT_STARTED'},
+                                'calculated_setpoints': {...},
+                                'circulation_pump_status': {},
+                                'compressor_speed_test': {'progress': 'PROGRESS_STOPPED'},
+                                'energy_balance': {'energy_balance': 2},
+                                'energy_calculation': {'current_electrical_power_w': 19,
+                                                       'current_phase0': 0.3,
+                                                       ...
+                                                       'electrical_energy_cum_kwh': 165,
+                                                       'electrical_energy_cum_wh': 165900,
+                                                       'voltage_phase0': 242.7,
+                                                       ...
+                                                       'water_energy_cum_kwh': 521,
+                                                       'water_energy_cum_wh': 521830},
+                                ...}}
+                    ```
 
-        ### Examples
+                ### Examples
 
-        >>> AiraHome().ble.get_system_check_state(raw=False)
+                >>> AiraHome().ble.get_system_check_state(raw=False)
         """
         return self._run_async(self._get_system_check_state, raw=raw)
 
@@ -782,105 +885,114 @@ class Ble:
 
     def get_flow_data(self, raw: bool = False) -> dict | Message:
         """
-        Returns the flow data of the connected device. This seems to be working only when a flow test is in progress.
-        Use `raw=True` to get the raw gRPC response.
+                Returns the flow data of the connected device. This seems to be working only when a flow test is in progress.
+                Use `raw=True` to get the raw gRPC response.
 
-        ### Parameters
+                ### Parameters
 
-        `raw` : bool, optional
-            If True, returns the raw gRPC response. Defaults to False.
+                `raw` : bool, optional
+                    If True, returns the raw gRPC response. Defaults to False.
 
-        ### Returns
+                ### Returns
 
-        dict | FlowData (Message)
-            When `raw=False`: A dictionary containing the flow data for the given device.
-            When `raw=True`: The raw gRPC FlowData protobuf message.
+                dict | FlowData (Message)
+                    When `raw=False`: A dictionary containing the flow data for the given device.
+                    When `raw=True`: The raw gRPC FlowData protobuf message.
 
-        Example of the expected response content regardless of the `raw` parameter:
-            ```
-{'flow_data': {}} # TODO add example response
-            ```
+                Example of the expected response content regardless of the `raw` parameter:
+                    ```
+        {'flow_data': {}} # TODO add example response
+                    ```
 
-        ### Examples
+                ### Examples
 
-        >>> AiraHome().ble.get_flow_data(raw=False)
+                >>> AiraHome().ble.get_flow_data(raw=False)
         """
         return self._run_async(self._get_flow_data, raw=raw)
 
     async def _get_wifi_networks(self, raw: bool = False) -> dict | Message:
         """Async method. Refer to get_wifi_networks() for documentation."""
-        return await self._get_data(data_type=GetDataType.DATA_TYPE_WIFI_NETWORKS, raw=raw)
+        return await self._get_data(
+            data_type=GetDataType.DATA_TYPE_WIFI_NETWORKS, raw=raw
+        )
 
     def get_wifi_networks(self, raw: bool = False) -> dict | Message:
         """
-        Returns the wifi networks close to the connected device.
-        Use `raw=True` to get the raw gRPC response.
+                Returns the wifi networks close to the connected device.
+                Use `raw=True` to get the raw gRPC response.
 
-        ### Parameters
+                ### Parameters
 
-        `raw` : bool, optional
-            If True, returns the raw gRPC response. Defaults to False.
+                `raw` : bool, optional
+                    If True, returns the raw gRPC response. Defaults to False.
 
-        ### Returns
+                ### Returns
 
-        dict | WifiNetworks (Message)
-            When `raw=False`: A dictionary containing the wifi networks known to the given device.
-            When `raw=True`: The raw gRPC WifiNetworks protobuf message.
+                dict | WifiNetworks (Message)
+                    When `raw=False`: A dictionary containing the wifi networks known to the given device.
+                    When `raw=True`: The raw gRPC WifiNetworks protobuf message.
 
-        Example of the expected response content regardless of the `raw` parameter:
-            ```
-{'wifi_networks': {'wifi_networks': [{'mac_address': '00:1A:11:FF:AA:01',
-                                      'password_required': True,
-                                      'signal_strength': -66,
-                                      'ssid': 'Wifi-Name-123'},
-                                     ...]}}
-            ```
+                Example of the expected response content regardless of the `raw` parameter:
+                    ```
+        {'wifi_networks': {'wifi_networks': [{'mac_address': '00:1A:11:FF:AA:01',
+                                              'password_required': True,
+                                              'signal_strength': -66,
+                                              'ssid': 'Wifi-Name-123'},
+                                             ...]}}
+                    ```
 
-        ### Examples
+                ### Examples
 
-        >>> AiraHome().ble.get_wifi_networks(raw=False)
+                >>> AiraHome().ble.get_wifi_networks(raw=False)
         """
         return self._run_async(self._get_wifi_networks, raw=raw)
 
     async def _get_configuration(self, raw: bool = False) -> dict | Message:
         """Async method. Refer to get_configuration() for documentation."""
-        return await self._get_data(data_type=GetDataType.DATA_TYPE_CONFIGURATION, raw=raw)
+        return await self._get_data(
+            data_type=GetDataType.DATA_TYPE_CONFIGURATION, raw=raw
+        )
 
     def get_configuration(self, raw: bool = False) -> dict | Message:
         """
-        Returns the configuration of the connected device.
-        Use `raw=True` to get the raw gRPC response.
+                Returns the configuration of the connected device.
+                Use `raw=True` to get the raw gRPC response.
 
-        ### Parameters
+                ### Parameters
 
-        `raw` : bool, optional
-            If True, returns the raw gRPC response. Defaults to False.
+                `raw` : bool, optional
+                    If True, returns the raw gRPC response. Defaults to False.
 
-        ### Returns
+                ### Returns
 
-        dict | CcvConfig (Message)
-            When `raw=False`: A dictionary containing the configuration for the given device.
-            When `raw=True`: The raw gRPC CcvConfig protobuf message.
+                dict | CcvConfig (Message)
+                    When `raw=False`: A dictionary containing the configuration for the given device.
+                    When `raw=True`: The raw gRPC CcvConfig protobuf message.
 
-        Example of the expected response content regardless of the `raw` parameter:
-            ```
-{'config': {'alarm_thresholds': {...},
-            'away_mode': {'dhw_tank_temperature_change': -20.0,
-                          'room_temperature_change': -3.0},
-            'compressor_settings': {'compressor_inner_coil_block_time': 180,
-                                    'compressor_limit_time': 3.0,
-                                    'dhw_diverting_valve_prerun_time': 15,
-                                    ...}
-            ...}}
-            ```
+                Example of the expected response content regardless of the `raw` parameter:
+                    ```
+        {'config': {'alarm_thresholds': {...},
+                    'away_mode': {'dhw_tank_temperature_change': -20.0,
+                                  'room_temperature_change': -3.0},
+                    'compressor_settings': {'compressor_inner_coil_block_time': 180,
+                                            'compressor_limit_time': 3.0,
+                                            'dhw_diverting_valve_prerun_time': 15,
+                                            ...}
+                    ...}}
+                    ```
 
-        ### Examples
+                ### Examples
 
-        >>> AiraHome().ble.get_configuration(raw=False)
+                >>> AiraHome().ble.get_configuration(raw=False)
         """
         return self._run_async(self._get_configuration, raw=raw)
 
-    async def _run_command(self, command_in: CommandBase, timestamp: float | int | None = None, raw: bool = False) -> dict | AsyncGenerator[dict | Message, None]:
+    async def _run_command(
+        self,
+        command_in: CommandBase,
+        timestamp: float | int | None = None,
+        raw: bool = False,
+    ) -> dict | AsyncGenerator[dict | Message, None]:
         """Async method. Refer to run_command() for documentation."""
         _time = Utils.convert_to_timestamp(timestamp)
 
@@ -900,7 +1012,9 @@ class Ble:
         try:
             await asyncio.wait_for(self.lock.acquire(), timeout=30)
         except asyncio.TimeoutError:
-            raise BLEConnectionError("Could not acquire BLE lock for command within 30 seconds. A previous operation may be hanging.")
+            raise BLEConnectionError(
+                "Could not acquire BLE lock for command within 30 seconds. A previous operation may be hanging."
+            )
         self.logger.debug(f"Lock acquired for BLE command.")
 
         try:
@@ -908,7 +1022,10 @@ class Ble:
 
             await self._send_ble(self._ah_i.secure_characteristic, command, True)
             # When called with command_id, _wait_for_response always returns a Generator
-            response_generator = cast(AsyncGenerator[Message, None], await self._wait_for_response(command_id=cmd_id))
+            response_generator = cast(
+                AsyncGenerator[Message, None],
+                await self._wait_for_response(command_id=cmd_id),
+            )
 
             if raw:
                 return response_generator
@@ -923,44 +1040,49 @@ class Ble:
             self.logger.error(f"Request failed for BLE command: {e}", exc_info=True)
             raise
         finally:
-            self.lock.release() # probably should be released only when the generator is exhausted, but this would require more complex handling
+            self.lock.release()  # probably should be released only when the generator is exhausted, but this would require more complex handling
             self.logger.debug(f"Lock released for BLE command.")
 
-    def run_command(self, command_in: CommandBase, timestamp: float | int | None = None, raw: bool = False) -> dict | Generator[dict | Message, None, None]:
+    def run_command(
+        self,
+        command_in: CommandBase,
+        timestamp: float | int | None = None,
+        raw: bool = False,
+    ) -> dict | Generator[dict | Message, None, None]:
         """
-        Run a command on the BLE device. The command must be one of the supported commands found under pyairahome.commands. Command parameters can be set using the command class instance.
-        Use `raw=True` to get the raw gRPC response.
+                Run a command on the BLE device. The command must be one of the supported commands found under pyairahome.commands. Command parameters can be set using the command class instance.
+                Use `raw=True` to get the raw gRPC response.
 
-        ### Parameters
+                ### Parameters
 
-        `command_in` : pyairahome.commands.*
-            The command to send. Must be one of the supported commands found under pyairahome.commands.
+                `command_in` : pyairahome.commands.*
+                    The command to send. Must be one of the supported commands found under pyairahome.commands.
 
-        `timestamp` : float | int | None, optional
-            The timestamp for the command. If None, uses the current time. Can be a float (seconds since epoch), int (seconds since epoch), or datetime object.
+                `timestamp` : float | int | None, optional
+                    The timestamp for the command. If None, uses the current time. Can be a float (seconds since epoch), int (seconds since epoch), or datetime object.
 
-        `raw` : bool, optional
-            If True, returns the raw gRPC response. Defaults to False.
+                `raw` : bool, optional
+                    If True, returns the raw gRPC response. Defaults to False.
 
-        ### Yields
+                ### Yields
 
-        dict | SendCommandResponse (Message)
-            When `raw=False`: A dictionary containing the result of the command.
-            When `raw=True`: The raw gRPC SendCommandResponse protobuf message.
+                dict | SendCommandResponse (Message)
+                    When `raw=False`: A dictionary containing the result of the command.
+                    When `raw=True`: The raw gRPC SendCommandResponse protobuf message.
 
-            Example of the expected response content regardless of the `raw` parameter:
-            ```
-{'command_progress': {'aws_iot_received_time': datetime.datetime(2025, 9, 26, 15, 38, 49, 214993),
-                      'command_id': {'value': '46ef4514-fe04-deb0-ffd8-7d07156975f2'},
-                      'succeeded': {},
-                      'time': datetime.datetime(2025, 9, 26, 15, 38, 47, 269748)}}
-            ```
+                    Example of the expected response content regardless of the `raw` parameter:
+                    ```
+        {'command_progress': {'aws_iot_received_time': datetime.datetime(2025, 9, 26, 15, 38, 49, 214993),
+                              'command_id': {'value': '46ef4514-fe04-deb0-ffd8-7d07156975f2'},
+                              'succeeded': {},
+                              'time': datetime.datetime(2025, 9, 26, 15, 38, 47, 269748)}}
+                    ```
 
-        ### Examples
-        >>> from google.protobuf.duration_pb2 import Duration
-        >>> from pyairahome.commands import ActivateHotWaterBoosting
-        >>> command_in = ActivateHotWaterBoosting(hot_water_boost_duration=Duration(seconds=3600)) # 1 hour boost
-        >>> AiraHome().cloud.run_command(command_in, raw=False)
+                ### Examples
+                >>> from google.protobuf.duration_pb2 import Duration
+                >>> from pyairahome.commands import ActivateHotWaterBoosting
+                >>> command_in = ActivateHotWaterBoosting(hot_water_boost_duration=Duration(seconds=3600)) # 1 hour boost
+                >>> AiraHome().cloud.run_command(command_in, raw=False)
         """
 
         _time = Utils.convert_to_timestamp(timestamp)
@@ -981,15 +1103,22 @@ class Ble:
         try:
             self._run_async(asyncio.wait_for, self.lock.acquire(), timeout=30)
         except (asyncio.TimeoutError, TimeoutError):
-            raise BLEConnectionError("Could not acquire BLE lock for command within 30 seconds. A previous operation may be hanging.")
+            raise BLEConnectionError(
+                "Could not acquire BLE lock for command within 30 seconds. A previous operation may be hanging."
+            )
         self.logger.debug(f"Lock acquired for BLE command.")
 
         try:
             cmd_id = Uuid1(value=command_id)
 
-            self._run_async(self._send_ble, self._ah_i.secure_characteristic, command, True)
+            self._run_async(
+                self._send_ble, self._ah_i.secure_characteristic, command, True
+            )
             # When called with command_id, _wait_for_response always returns a Generator
-            response_generator = cast(Generator[Message, None, None], self._wait_for_response(command_id=cmd_id))
+            response_generator = cast(
+                Generator[Message, None, None],
+                self._wait_for_response(command_id=cmd_id),
+            )
 
             if raw:
                 return response_generator
@@ -1004,5 +1133,5 @@ class Ble:
             self.logger.error(f"Request failed for BLE command: {e}", exc_info=True)
             raise
         finally:
-            self.lock.release() # probably should be released only when the generator is exhausted, but this would require more complex handling
+            self.lock.release()  # probably should be released only when the generator is exhausted, but this would require more complex handling
             self.logger.debug(f"Lock released for BLE command.")
